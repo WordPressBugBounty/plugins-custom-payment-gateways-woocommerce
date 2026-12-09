@@ -28,3 +28,16 @@ if ( ! function_exists( 'alg_wc_custom_payment_gateways_get_order_statuses' ) ) 
 		return $result;
 	}
 }
+
+/**
+ * Sanitize a checkout field for storage as plain text.
+ *
+ * @param string $input     Field title or value.
+ * @param bool   $multiline Whether to preserve line breaks.
+ * @return string
+ */
+function alg_wc_custom_payment_gateways_sanitize_input_field( $input, $multiline = false ) {
+	$text = $multiline ? sanitize_textarea_field( $input ) : sanitize_text_field( $input );
+
+	return str_replace( '<', '&lt;', $text );
+}

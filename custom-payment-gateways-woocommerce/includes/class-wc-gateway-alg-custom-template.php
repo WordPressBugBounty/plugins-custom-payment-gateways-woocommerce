@@ -391,25 +391,22 @@ if ( ! function_exists( 'init_wc_gateway_alg_custom_class' ) ) {
 					return $fees;
 				}
 
-				/**
-				 * Get input fields.
-				 *
-				 * @version 1.5.0
-				 * @since   1.3.0
-				 * @todo    [dev] add `style`
-				 * @todo    [dev] customizable key (i.e. instead of `sanitize_title( $input_field['title'] )`)
-				 * @todo    [dev] more field types (e.g. `radio`, maybe `file` etc.)
-				 * @todo    [dev] more options for types (e.g. for `min`, `max`, `step` for `number` etc.)
-				 * @todo    [dev] customizable template (e.g. `fieldset` etc.) and position (i.e. before or after the description)
-				 */
-				public function get_input_fields() {
-					$html         = '';
+			/**
+			 * Get the input fields configured for this gateway.
+			 *
+			 * @return array
+			 */
+			public function get_configured_input_fields() {
 					$input_fields = array();
+				if ( 'yes' !== get_option( 'alg_wc_cpg_input_fields_enabled', 'yes' ) ) {
+					return $input_fields;
+				}
+
 					for ( $i = 1; $i <= apply_filters( 'alg_wc_custom_payment_gateways_values', 1, 'total_input_fields', $this ); $i++ ) { //phpcs:ignore
 						$title = $this->get_option( 'input_fields_title_' . $i, '' );
-						if ( '' !== $title ) {
+					if ( is_scalar( $title ) && '' !== (string) $title ) {
 							$input_fields[] = array(
-								'title'       => $title,
+							'title'       => (string) $title,
 								'required'    => ( 'yes' === $this->get_option( 'input_fields_required_' . $i, 'no' ) ),
 								'type'        => $this->get_option( 'input_fields_type_' . $i, 'text' ),
 								'placeholder' => $this->get_option( 'input_fields_placeholder_' . $i, '' ),
@@ -419,18 +416,29 @@ if ( ! function_exists( 'init_wc_gateway_alg_custom_class' ) ) {
 							);
 						}
 					}
-					foreach ( $input_fields as $input_field ) {
+				return $input_fields;
+			}
+
+			/**
+			 * Get the input fields HTML for classic checkout.
+			 *
+			 * @return string
+			 */
+			public function get_input_fields() {
+				$html = '';
+				foreach ( $this->get_configured_input_fields() as $input_field ) {
+					$field_name = esc_attr( 'alg_wc_cpg_input_fields[' . $this->id . '][' . $input_field['title'] . ']' );
 
 						$html .= '<p class="form-row form-row-wide' . ( $input_field['required'] ? ' validate-required' : '' ) . '">';
 
 						$html .= '<label for="alg_wc_cpg_input_fields_' . $this->id . '_' . sanitize_title( $input_field['title'] ) . '" class="">' .
-							$input_field['title'] . ( $input_field['required'] ? '&nbsp;<abbr class="required" title="required">*</abbr>' : '' ) . '</label>';
+						esc_html( $input_field['title'] ) . ( $input_field['required'] ? '&nbsp;<abbr class="required" title="required">*</abbr>' : '' ) . '</label>';
 
 						$html .= '<span class="woocommerce-input-wrapper">';
 						switch ( $input_field['type'] ) {
 							case 'select':
 								$html  .= '<select' .
-									' name="alg_wc_cpg_input_fields[' . $this->id . '][' . $input_field['title'] . ']"' .
+								' name="' . $field_name . '"' .
 									' id="alg_wc_cpg_input_fields_' . $this->id . '_' . sanitize_title( $input_field['title'] ) . '"' .
 									' class="' . $input_field['class'] . '"' .
 								'>';
@@ -442,7 +450,7 @@ if ( ! function_exists( 'init_wc_gateway_alg_custom_class' ) ) {
 								break;
 							case 'textarea':
 								$html .= '<textarea' .
-									' name="alg_wc_cpg_input_fields[' . $this->id . '][' . $input_field['title'] . ']"' .
+								' name="' . $field_name . '"' .
 									' id="alg_wc_cpg_input_fields_' . $this->id . '_' . sanitize_title( $input_field['title'] ) . '"' .
 									' placeholder="' . $input_field['placeholder'] . '"' .
 									' class="' . $input_field['class'] . '"' .
@@ -451,7 +459,7 @@ if ( ! function_exists( 'init_wc_gateway_alg_custom_class' ) ) {
 							default: // e.g. `text`.
 								$html .= '<input' .
 									' type="' . $input_field['type'] . '"' .
-									' name="alg_wc_cpg_input_fields[' . $this->id . '][' . $input_field['title'] . ']"' .
+								' name="' . $field_name . '"' .
 									' id="alg_wc_cpg_input_fields_' . $this->id . '_' . sanitize_title( $input_field['title'] ) . '"' .
 									' placeholder="' . $input_field['placeholder'] . '"' .
 									' class="' . $input_field['class'] . '"' .
@@ -463,7 +471,7 @@ if ( ! function_exists( 'init_wc_gateway_alg_custom_class' ) ) {
 						if ( $input_field['required'] ) {
 							$html .= '<input' .
 								' type="hidden"' .
-								' name="alg_wc_cpg_input_fields_required[' . $this->id . '][' . $input_field['title'] . ']"' .
+							' name="' . esc_attr( 'alg_wc_cpg_input_fields_required[' . $this->id . '][' . $input_field['title'] . ']' ) . '"' .
 								' value="1"' .
 							'>';
 						}

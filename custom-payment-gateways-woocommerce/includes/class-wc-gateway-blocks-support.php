@@ -122,10 +122,10 @@ final class WC_Gateway_Blocks_Support extends AbstractPaymentMethodType {
 	 */
 	public function get_payment_method_data() {
 		$require = $this->get_setting( 'input_fields_required_1' );
-		$title   = $this->get_setting( 'input_fields_title_1' );
+		$label   = $this->get_input_field_label();
 	
 		//  Return no fields if title is empty
-		if ( empty( $title ) ) {
+		if ( '' === $label ) {
 			return array(
 				'icon'           => $this->get_setting( 'icon' ),
 				'title'          => $this->get_setting( 'title' ),
@@ -145,7 +145,7 @@ final class WC_Gateway_Blocks_Support extends AbstractPaymentMethodType {
 			'supports'       => $this->get_supported_features(),
 			'fields'         => array(
 				array(
-					'label'       => 'yes' === $require ? $title . '*' : $title,
+					'label'       => $label,
 					'required'    => 'yes' === $require ? true : false,
 					'type'        => $this->get_setting( 'input_fields_type_1' ),
 					'placeholder' => $this->get_setting( 'input_fields_placeholder_1' ),
@@ -158,34 +158,56 @@ final class WC_Gateway_Blocks_Support extends AbstractPaymentMethodType {
 	}
 
 	/**
+	 * Get the configured Checkout Blocks field label.
+	 *
+	 * @return string
+	 */
+	private function get_input_field_label() {
+		if ( 'yes' !== get_option( 'alg_wc_custom_payment_gateways_enabled', 'yes' )
+			|| 'yes' !== get_option( 'alg_wc_cpg_input_fields_enabled', 'yes' ) ) {
+			return '';
+		}
+
+		$title = $this->get_setting( 'input_fields_title_1' );
+		if ( ! is_scalar( $title ) || '' === alg_wc_custom_payment_gateways_sanitize_input_field( $title ) ) {
+			return '';
+		}
+
+		return 'yes' === $this->get_setting( 'input_fields_required_1' ) ? $title . '*' : (string) $title;
+	}
+
+	/**
 	 * Processes the payment within the checkout context.
 	 *
-	 * This function is hooked to the WooCommerce REST API for processing payments. It checks if the custom
-	 * gateway data exists, then combines the data into metadata and saves it with the order.
+	 * Save the configured field from the selected gateway as order metadata.
 	 *
-	 * @param object $context The checkout context.
-	 * @param array  $result  The result data from the payment process.
+	 * @param \Automattic\WooCommerce\StoreApi\Payments\PaymentContext $context The checkout payment context.
+	 * @param \Automattic\WooCommerce\StoreApi\Payments\PaymentResult  $result  The result of the payment process.
 	 */
 	public function checkout_process_payment_with_context( $context, $result ) {
-
-		if ( property_exists( $context, 'payment_data' )
-			&& isset( $context->payment_data['customgatewayis'] )
-			&& ! empty( $context->payment_data['customgatewayis'] )
-			&& ! empty( $context->payment_data['gatewayisdata'] ) ) :
-			$keys   = explode( ',', $context->payment_data['gatewayisnames'] );
-			$values = explode( ',', $context->payment_data['gatewayisdata'] );
-			if ( count( $keys ) === count( $values ) ) :
-				$metadata = array_combine( $keys, $values );
-				$context->order->update_meta_data( '_alg_wc_cpg_input_fields', $metadata );
-				$context->order->save();
-			endif;
-		endif;
-
-		if ( property_exists( $context, 'order' ) && 'alg_custom_gateway_1' === $context->order->get_payment_method() ) {
-			$total_orders = (int)get_option( 'img_cpg_orders', 0 );
-			$total_orders++;
-			update_option( 'img_cpg_orders', $total_orders );
+		$order = $context->order;
+		if ( ! $order instanceof WC_Order || $this->name !== $context->payment_method || $this->name !== $order->get_payment_method() ) {
+			return;
 		}
+
+		$label           = alg_wc_custom_payment_gateways_sanitize_input_field( $this->get_input_field_label() );
+		$payment_data    = $context->payment_data;
+		$submitted_label = $payment_data['gatewayisnames'] ?? null;
+		$submitted_value = $payment_data['gatewayisdata'] ?? null;
+
+		if ( '' !== $label && ! empty( $payment_data['customgatewayis'] )
+			&& is_string( $submitted_label ) && $label === alg_wc_custom_payment_gateways_sanitize_input_field( $submitted_label )
+			&& is_string( $submitted_value ) ) {
+			// Lite has one field, so commas are part of its value.
+			$value = alg_wc_custom_payment_gateways_sanitize_input_field( $submitted_value, true );
+			if ( '' !== $value ) {
+				$order->update_meta_data( '_alg_wc_cpg_input_fields', array( $label => $value ) );
+				$order->save();
+			}
+		}
+
+		$total_orders = (int) get_option( 'img_cpg_orders', 0 );
+		update_option( 'img_cpg_orders', $total_orders + 1 );
 	}
 
 	/**

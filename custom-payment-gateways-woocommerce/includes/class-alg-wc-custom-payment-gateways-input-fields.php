@@ -61,7 +61,7 @@ if ( ! class_exists( 'Alg_WC_Custom_Payment_Gateways_Input_Fields' ) ) :
 			$input_fields = $order->get_meta( '_alg_wc_cpg_input_fields', true );
 
 			if ( ! is_array( $input_fields ) ) {
-				return $input_fields;
+				return is_scalar( $input_fields ) ? esc_html( (string) $input_fields ) : '';
 			}
 
 			$template = get_option( 'alg_wc_cpg_input_fields_woe_template', '%title%: %value%' );
@@ -69,13 +69,15 @@ if ( ! class_exists( 'Alg_WC_Custom_Payment_Gateways_Input_Fields' ) ) :
 			$output   = array();
 
 			foreach ( $input_fields as $field_title => $field_value ) {
-				$output[] = str_replace(
-					array( '%title%', '%value%' ),
+				if ( ! is_scalar( $field_value ) ) {
+					continue;
+				}
+				$output[] = strtr(
+					$template,
 					array(
-						esc_html( $field_title ),
-						esc_html( $field_value ),
-					),
-					$template
+						'%title%' => esc_html( $field_title ),
+						'%value%' => esc_html( (string) $field_value ),
+					)
 				);
 			}
 
@@ -85,17 +87,37 @@ if ( ! class_exists( 'Alg_WC_Custom_Payment_Gateways_Input_Fields' ) ) :
 		/**
 		 * Get input fields output.
 		 *
-		 * @param array $fields Fields Array.
-		 * @param array $templates Templates.
-		 * @return array
+		 * @param array $fields    Saved field titles and values.
+		 * @param array $templates Field templates and the optional plain-text flag.
+		 * @return string
 		 * @version 1.4.2
 		 * @since   1.4.0
 		 * @todo    [dev] (optionally) do not output on empty value
 		 */
 		public function get_input_fields_output( $fields, $templates ) {
+			if ( ! is_array( $fields ) ) {
+				return '';
+			}
+
 			$fields_html = '';
+			$plain_text  = ! empty( $templates['plain_text'] );
 			foreach ( $fields as $title => $value ) {
-				$fields_html .= str_replace( array( '%title%', '%value%' ), array( $title, wpautop( $value ) ), $templates['item'] );
+				if ( ! is_scalar( $value ) ) {
+					continue;
+				}
+
+				$display_title = $plain_text ? alg_wc_custom_payment_gateways_sanitize_input_field( $title ) : esc_html( $title );
+				$display_value = $plain_text
+					? alg_wc_custom_payment_gateways_sanitize_input_field( $value, true )
+					: wpautop( esc_html( (string) $value ) );
+
+				$fields_html .= strtr(
+					$templates['item'],
+					array(
+						'%title%' => $display_title,
+						'%value%' => $display_value,
+					)
+				);
 			}
 			return $templates['start'] . $fields_html . $templates['end'];
 		}
@@ -146,9 +168,10 @@ if ( ! class_exists( 'Alg_WC_Custom_Payment_Gateways_Input_Fields' ) ) :
 					$this->get_input_fields_output(
 						$input_fields_meta,
 						array(
-							'start' => $start,
-							'item'  => $item,
-							'end'   => $end,
+							'start'      => $start,
+							'item'       => $item,
+							'end'        => $end,
+							'plain_text' => $plain_text,
 						)
 					)
 				);
@@ -197,24 +220,56 @@ if ( ! class_exists( 'Alg_WC_Custom_Payment_Gateways_Input_Fields' ) ) :
 		 * @todo    [dev] customizable error message
 		 */
 		public function check_required_input_fields( $data, $errors ) {
-			if ( ! empty( $data['payment_method'] ) ) {
-				// phpcs:ignore
-				if ( isset( $_POST['alg_wc_cpg_input_fields_required'][ $data['payment_method'] ] ) ) {
-
-					// phpcs:ignore
-					foreach ( $_POST['alg_wc_cpg_input_fields_required'][ $data['payment_method'] ] as $required_field_name => $is_required ) {
-						// phpcs:ignore
-						if ( ! isset( $_POST['alg_wc_cpg_input_fields'][ $data['payment_method'] ][ $required_field_name ] ) || '' === $_POST['alg_wc_cpg_input_fields'][ $data['payment_method'] ][ $required_field_name ]
-						) {
-							$errors->add(
-								'alg_wc_custom_payment_gateways',
-								// translators: %s Required field name.
-								sprintf( __( '%s is a required field.', 'custom-payment-gateways-woocommerce' ), '<strong>' . $required_field_name . '</strong>' )
-							);
-						}
-					}
+			foreach ( $this->get_checkout_input_fields( $data['payment_method'] ?? '' ) as $field ) {
+				if ( $field['required'] && ( null === $field['value'] || '' === $field['value'] ) ) {
+					$errors->add(
+						'alg_wc_custom_payment_gateways',
+						// translators: %s Required field name.
+						sprintf( esc_html__( '%s is a required field.', 'custom-payment-gateways-woocommerce' ), '<strong>' . esc_html( $field['title'] ) . '</strong>' )
+					);
 				}
 			}
+		}
+
+		/**
+		 * Read submitted classic checkout values for the selected gateway's configured fields.
+		 *
+		 * @param string $payment_method The selected payment gateway ID.
+		 * @return array
+		 */
+		private function get_checkout_input_fields( $payment_method ) {
+			if ( ! is_string( $payment_method ) || '' === $payment_method ) {
+				return array();
+			}
+
+			$gateways = WC()->payment_gateways()->payment_gateways();
+			$gateway  = $gateways[ $payment_method ] ?? null;
+			if ( ! $gateway instanceof WC_Gateway_Alg_Custom_Template ) {
+				return array();
+			}
+
+			// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- WooCommerce verifies the checkout nonce and the field values are sanitized below.
+			$submitted_fields = $_POST['alg_wc_cpg_input_fields'][ $payment_method ] ?? array();
+			$submitted_fields = is_array( $submitted_fields ) ? $submitted_fields : array();
+			$fields           = array();
+
+			foreach ( $gateway->get_configured_input_fields() as $field ) {
+				$title = alg_wc_custom_payment_gateways_sanitize_input_field( $field['title'] );
+				if ( '' === $title ) {
+					continue;
+				}
+
+				// Browsers decode entities in the checkout form's field names.
+				$input_name = html_entity_decode( $field['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+				$value      = $submitted_fields[ $input_name ] ?? $submitted_fields[ $field['title'] ] ?? null;
+				$fields[]   = array(
+					'title'    => $title,
+					'required' => $field['required'],
+					'value'    => is_string( $value ) ? alg_wc_custom_payment_gateways_sanitize_input_field( wp_unslash( $value ), true ) : null,
+				);
+			}
+
+			return $fields;
 		}
 
 		/**
@@ -286,27 +341,27 @@ if ( ! class_exists( 'Alg_WC_Custom_Payment_Gateways_Input_Fields' ) ) :
 		/**
 		 * Add input fields to order meta.
 		 *
-		 * @param int  $order_id Order ID.
-		 * @param bool $posted Posted.
+		 * @param int   $order_id Order ID.
+		 * @param array $posted   WooCommerce checkout data.
 		 * @version 1.5.0
 		 * @since   1.3.0
-		 * @todo    [dev] (maybe) optional `sanitize_textarea_field` (e.g. `sanitize_text_field` or no sanitization at all)
-		 * @todo    [dev] (maybe) get `payment_method` from `$order->get_payment_method()` (as a fallback?)
 		 */
 		// phpcs:ignore
 		public function add_input_fields_to_order_meta( $order_id, $posted ) {
+			$payment_method = $posted['payment_method'] ?? '';
+			$values         = array();
+			foreach ( $this->get_checkout_input_fields( $payment_method ) as $field ) {
+				if ( null !== $field['value'] ) {
+					$values[ $field['title'] ] = $field['value'];
+				}
+			}
 
-			// phpcs:ignore
-			if ( ! empty( $_POST['payment_method'] ) &&	isset( $_POST['alg_wc_cpg_input_fields'][ $_POST['payment_method'] ] ) ) {
-
-				$values = array();
-				// phpcs:ignore
-				foreach ( (array) $_POST['alg_wc_cpg_input_fields'][ $_POST['payment_method'] ] as $title => $field_value ) {
-					$values[ sanitize_text_field( wp_unslash( $title ) ) ] =
-						sanitize_textarea_field( wp_unslash( $field_value ) );
+			if ( ! empty( $values ) ) {
+				$order = wc_get_order( $order_id );
+				if ( ! $order || $payment_method !== $order->get_payment_method() ) {
+					return;
 				}
 
-				$order = wc_get_order( $order_id );
 				$order->update_meta_data( '_alg_wc_cpg_input_fields', $values );
 				$order->save();
 
@@ -315,18 +370,13 @@ if ( ! class_exists( 'Alg_WC_Custom_Payment_Gateways_Input_Fields' ) ) :
 					$note[] = __( 'Payment gateway input fields', 'custom-payment-gateways-woocommerce' ) . ':';
 
 					foreach ( $values as $title => $value ) {
-						$note[] = sprintf(
-							'%s: %s',
-							sanitize_text_field( $title ),
-							sanitize_textarea_field( $value )
-						);
+						$note[] = sprintf( '%s: %s', $title, $value );
 					}
 
 					$order->add_order_note( implode( PHP_EOL, $note ) );
 				}
 			}
-			// phpcs:ignore
-			if ( ! empty( $_POST['payment_method'] ) && 'alg_custom_gateway_1' === $_POST['payment_method'] ) {
+			if ( 'alg_custom_gateway_1' === $payment_method ) {
 				$total_orders = (int) get_option( 'img_cpg_orders', 0 );
 				++$total_orders;
 				update_option( 'img_cpg_orders', $total_orders );

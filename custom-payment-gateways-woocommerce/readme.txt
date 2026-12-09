@@ -1,10 +1,10 @@
 === Custom Payment Gateways for WooCommerce ===
 Contributors: imagisol, dhruvin
 Tags: woocommerce, custom payment, payment gateway, woocommerce checkout blocks, woocommerce payment, manual payment, other payment, woocommerce custom payment gateway, other payment gateway, other gateway, accept payments, payments, payment, gateway, gateways, custom, custom payment gateways
-Requires at least: 4.4
+Requires at least: 5.0
 Requires PHP: 8
-Tested up to: 7.1
-Stable tag: 2.2.0
+Tested up to: 7.2
+Stable tag: 2.3.0
 License: GNU General Public License v3.0
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
 
@@ -90,6 +90,10 @@ With [Pro version](https://imaginate-solutions.com/downloads/custom-payment-gate
 9. Configure input fields for gateways.
 
 == Changelog ==
+
+= 2.3.0 - 09/12/2026 =
+* Restricted input field submissions to fields configured for the selected gateway in classic checkout and Checkout Blocks.
+* Sanitized field titles and values before saving and escaped saved field data in order screens and HTML emails.
 
 = 2.2.0 - 18/06/2026 =
 * Improved the security for input fields by adding sanitization and nonce verification.
